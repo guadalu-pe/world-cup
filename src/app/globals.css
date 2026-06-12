@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+body {
+  background: #060f1e;
+  color: white;
+}
+
+* {
+  box-sizing: border-box;
+}
