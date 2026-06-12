@@ -3,23 +3,29 @@ import { authOptions, SessionUser } from '@/lib/auth'
 import Link from 'next/link'
 import LoginModal from '@/components/LoginModal'
 import { LeaderboardEntry } from '@/lib/types'
-import { getDb } from '@/lib/db'
+import { sql } from '@vercel/postgres'
+import { ensureSchema } from '@/lib/db'
 
-function getLeaderboard(): LeaderboardEntry[] {
-  const db = getDb()
-  return db.prepare(`
-    SELECT
-      u.id AS user_id,
-      u.name,
-      COALESCE(SUM(p.points), 0) AS total_points,
-      COUNT(CASE WHEN p.points > 0 THEN 1 END) AS correct_results,
-      COUNT(CASE WHEN p.points = 5 THEN 1 END) AS exact_scores,
-      COUNT(p.id) AS predictions_made
-    FROM users u
-    LEFT JOIN predictions p ON p.user_id = u.id
-    GROUP BY u.id, u.name
-    ORDER BY total_points DESC, exact_scores DESC, correct_results DESC, u.name
-  `).all() as LeaderboardEntry[]
+async function getLeaderboard(): Promise<LeaderboardEntry[]> {
+  try {
+    await ensureSchema()
+    const { rows } = await sql`
+      SELECT
+        u.id AS user_id,
+        u.name,
+        COALESCE(SUM(p.points), 0) AS total_points,
+        COUNT(CASE WHEN p.points > 0 THEN 1 END) AS correct_results,
+        COUNT(CASE WHEN p.points = 5 THEN 1 END) AS exact_scores,
+        COUNT(p.id) AS predictions_made
+      FROM users u
+      LEFT JOIN predictions p ON p.user_id = u.id
+      GROUP BY u.id, u.name
+      ORDER BY total_points DESC, exact_scores DESC, correct_results DESC, u.name
+    `
+    return rows as LeaderboardEntry[]
+  } catch {
+    return []
+  }
 }
 
 const MEDALS = ['🥇', '🥈', '🥉']
@@ -27,7 +33,7 @@ const MEDALS = ['🥇', '🥈', '🥉']
 export default async function HomePage() {
   const session = await getServerSession(authOptions)
   const userId = (session?.user as SessionUser | undefined)?.dbUserId
-  const leaderboard = getLeaderboard()
+  const leaderboard = await getLeaderboard()
 
   return (
     <div className="space-y-10">

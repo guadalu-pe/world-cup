@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
-import { getDb } from '@/lib/db'
+import { sql } from '@vercel/postgres'
+import { ensureSchema } from '@/lib/db'
 
 export async function GET() {
-  const db = getDb()
-
-  const rows = db.prepare(`
+  await ensureSchema()
+  const { rows } = await sql`
     SELECT
       u.id AS user_id,
       u.name,
@@ -16,7 +16,6 @@ export async function GET() {
     LEFT JOIN predictions p ON p.user_id = u.id
     GROUP BY u.id, u.name
     ORDER BY total_points DESC, exact_scores DESC, correct_results DESC, u.name
-  `).all()
-
+  `
   return NextResponse.json({ leaderboard: rows })
 }

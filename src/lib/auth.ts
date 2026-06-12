@@ -1,6 +1,7 @@
 import { NextAuthOptions } from 'next-auth'
 import GoogleProvider from 'next-auth/providers/google'
-import { getDb } from './db'
+import { sql } from '@vercel/postgres'
+import { ensureSchema } from './db'
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -12,19 +13,24 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     async jwt({ token, account, profile }) {
       if (account && profile) {
-        const db = getDb()
+        await ensureSchema()
         const email = token.email!
         const name = (profile as { name?: string }).name ?? email.split('@')[0]
         const image = token.picture ?? null
 
-        let user = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number } | undefined
-        if (!user) {
-          const res = db.prepare('INSERT INTO users (name, email, image) VALUES (?, ?, ?)').run(name, email, image)
-          user = { id: res.lastInsertRowid as number }
+        const { rows } = await sql`SELECT id FROM users WHERE email = ${email}`
+        let userId: number
+        if (rows[0]) {
+          await sql`UPDATE users SET name = ${name}, image = ${image} WHERE email = ${email}`
+          userId = rows[0].id
         } else {
-          db.prepare('UPDATE users SET name = ?, image = ? WHERE email = ?').run(name, image, email)
+          const { rows: ins } = await sql`
+            INSERT INTO users (name, email, image) VALUES (${name}, ${email}, ${image})
+            RETURNING id
+          `
+          userId = ins[0].id
         }
-        token.dbUserId = user.id
+        token.dbUserId = userId
         token.dbUserName = name
       }
       return token
